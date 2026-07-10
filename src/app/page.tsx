@@ -1,65 +1,188 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import { useState, useCallback } from "react";
+import QRCode from "react-qr-code";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { toast } from "sonner";
+import { Link2, Copy, MonitorPlay, Plus } from "lucide-react";
+import { InteractiveDotBackground } from "@/components/ui/interactive-dot-background";
+
+function generateSessionId(): string {
+  return crypto.randomUUID();
+}
+
+export default function HomePage() {
+  const [sessionId, setSessionId] = useState<string | null>(null);
+
+  const appUrl =
+    process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
+
+  const askUrl = sessionId ? `${appUrl}/ask/${sessionId}` : null;
+  const presenterUrl = sessionId
+    ? `${appUrl}/presenter/${sessionId}`
+    : null;
+
+  const handleCreateSession = useCallback(() => {
+    const id = generateSessionId();
+    setSessionId(id);
+    toast.success("Session created! Share the QR code with your audience.");
+  }, []);
+
+  const handleCopyLink = useCallback(
+    (url: string, label: string) => {
+      navigator.clipboard.writeText(url);
+      toast.success(`${label} copied to clipboard!`);
+    },
+    []
+  );
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the page.tsx file.
+    <main className="min-h-screen bg-background flex flex-col items-center justify-center p-6 sm:p-12 relative overflow-hidden">
+      {/* Interactive Dot Pattern Background */}
+      <InteractiveDotBackground />
+
+      <div className="w-full max-w-xl animate-fade-in relative z-10">
+        {/* Header Section */}
+        <div className="text-center mb-12 space-y-4">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-secondary text-secondary-foreground text-sm font-medium tracking-wide">
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary/60 opacity-75" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-primary" />
+            </span>
+            Real-time Q&A
+          </div>
+          <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-foreground">
+            LiveQ
           </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+          <p className="text-muted-foreground text-lg sm:text-xl font-medium max-w-md mx-auto">
+            AI-moderated anonymous Q&A for your live presentations.
           </p>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+
+        {/* Main Card */}
+        <Card className="border-border/60 shadow-sm bg-card/60 backdrop-blur-md">
+          <CardHeader className="text-center pb-8 pt-8">
+            <CardTitle className="text-2xl sm:text-3xl font-bold tracking-tight">
+              {sessionId ? "Your Session is Active" : "Start a New Session"}
+            </CardTitle>
+            <CardDescription className="text-base">
+              {sessionId
+                ? "Share the link or QR code with your audience"
+                : "Generate a unique session link for your next presentation"}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-8">
+            {!sessionId ? (
+              <Button
+                id="create-session-btn"
+                onClick={handleCreateSession}
+                className="w-full h-14 text-lg font-semibold cursor-pointer"
+                size="lg"
+              >
+                Create Q&A Session
+              </Button>
+            ) : (
+              <div className="space-y-8 animate-fade-in">
+                {/* QR Code */}
+                {askUrl && (
+                  <div className="flex justify-center">
+                    <div className="bg-white p-6 rounded-xl shadow-sm border border-border/10">
+                      <QRCode
+                        value={askUrl}
+                        size={200}
+                        style={{
+                          height: "auto",
+                          maxWidth: "100%",
+                          width: "100%",
+                        }}
+                        viewBox="0 0 200 200"
+                      />
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-5">
+                  {/* Audience Link */}
+                  <div className="space-y-2.5">
+                    <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                      Audience Link
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 flex items-center gap-2 bg-secondary/50 border border-border rounded-md px-3 py-2.5 text-sm font-mono text-secondary-foreground truncate">
+                        <Link2 className="w-4 h-4 text-muted-foreground shrink-0" />
+                        <span className="truncate">{askUrl}</span>
+                      </div>
+                      <Button
+                        id="copy-ask-link-btn"
+                        variant="outline"
+                        size="icon"
+                        onClick={() => handleCopyLink(askUrl!, "Audience link")}
+                        className="shrink-0 h-[42px] w-[42px] cursor-pointer"
+                        title="Copy audience link"
+                      >
+                        <Copy className="w-4 h-4" />
+                      </Button>
+                    </div>
+                  </div>
+
+                  {/* Presenter Dashboard Link */}
+                  <div className="space-y-2.5">
+                    <label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                      Presenter Dashboard
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1 flex items-center gap-2 bg-secondary/50 border border-border rounded-md px-3 py-2.5 text-sm font-mono text-secondary-foreground truncate">
+                        <MonitorPlay className="w-4 h-4 text-muted-foreground shrink-0" />
+                        <span className="truncate">{presenterUrl}</span>
+                      </div>
+                      <Button
+                        id="copy-presenter-link-btn"
+                        variant="outline"
+                        size="icon"
+                        onClick={() =>
+                          handleCopyLink(presenterUrl!, "Presenter link")
+                        }
+                        className="shrink-0 h-[42px] w-[42px] cursor-pointer"
+                        title="Copy presenter link"
+                      >
+                        <Copy className="w-4 h-4" />
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="pt-2 flex flex-col gap-3">
+                  <Button
+                    id="open-presenter-btn"
+                    className="w-full h-12 text-base cursor-pointer"
+                    onClick={() => window.open(presenterUrl!, "_blank")}
+                  >
+                    Open Presenter Dashboard
+                  </Button>
+                  <Button
+                    id="new-session-btn"
+                    variant="ghost"
+                    onClick={handleCreateSession}
+                    className="w-full text-sm text-muted-foreground cursor-pointer"
+                  >
+                    <Plus className="w-4 h-4 mr-2" />
+                    Create another session
+                  </Button>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+
+      </div>
+    </main>
   );
 }
