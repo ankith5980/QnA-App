@@ -2,16 +2,16 @@
 
 import { useState, useEffect, useCallback, use } from "react";
 import { supabase } from "@/lib/supabase/client";
+import { useRealtimeQuestions } from "@/lib/hooks/useRealtimeQuestions";
 import { Badge } from "@/components/ui/badge";
-import { Loader2, MonitorPlay, MessageCircle, CheckCircle2 } from "lucide-react";
-
-interface Question {
-  id: string;
-  session_id: string;
-  text: string;
-  status: "pending" | "approved" | "rejected" | "answered";
-  created_at: string;
-}
+import {
+  Loader2,
+  MonitorPlay,
+  MessageCircle,
+  CheckCircle2,
+  Wifi,
+  WifiOff,
+} from "lucide-react";
 
 export default function PresenterPage({
   params,
@@ -19,74 +19,20 @@ export default function PresenterPage({
   params: Promise<{ session_id: string }>;
 }) {
   const { session_id } = use(params);
-  const [questions, setQuestions] = useState<Question[]>([]);
   const [isTransitioning, setIsTransitioning] = useState(false);
-  const [totalAnswered, setTotalAnswered] = useState(0);
 
-  // Fetch initial approved questions
-  useEffect(() => {
-    async function fetchQuestions() {
-      const { data, error } = await supabase
-        .from("questions")
-        .select("*")
-        .eq("session_id", session_id)
-        .eq("status", "approved")
-        .order("created_at", { ascending: true });
+  // ── Use the optimized Realtime hook ─────────────────────────────
 
-      if (error) {
-        console.error("Error fetching questions:", error);
-        return;
-      }
+  const {
+    questions,
+    setQuestions,
+    connectionStatus,
+    totalAnswered,
+    setTotalAnswered,
+  } = useRealtimeQuestions({ sessionId: session_id });
 
-      if (data) {
-        setQuestions(data as Question[]);
-      }
-    }
+  // ── Mark question as answered ───────────────────────────────────
 
-    // Also fetch answered count
-    async function fetchAnsweredCount() {
-      const { count, error } = await supabase
-        .from("questions")
-        .select("*", { count: "exact", head: true })
-        .eq("session_id", session_id)
-        .eq("status", "answered");
-
-      if (!error && count !== null) {
-        setTotalAnswered(count);
-      }
-    }
-
-    fetchQuestions();
-    fetchAnsweredCount();
-  }, [session_id]);
-
-  // Subscribe to Realtime — listen for new approved questions
-  useEffect(() => {
-    const channel = supabase
-      .channel(`questions-${session_id}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "questions",
-          filter: `session_id=eq.${session_id}`,
-        },
-        (payload) => {
-          const newQuestion = payload.new as Question;
-          if (newQuestion.status === "approved") {
-            setQuestions((prev) => [...prev, newQuestion]);
-          }
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, [session_id]);
-
-  // Handle marking current question as answered (Enter key)
   const markAsAnswered = useCallback(async () => {
     if (questions.length === 0) return;
     if (isTransitioning) return;
@@ -114,9 +60,10 @@ export default function PresenterPage({
       setQuestions((prev) => prev.filter((q) => q.id !== currentQuestion.id));
       setIsTransitioning(false);
     }, 300); // reduced from 450 to 300 for snappier feel
-  }, [questions, isTransitioning]);
+  }, [questions, isTransitioning, setQuestions, setTotalAnswered]);
 
-  // Listen for Enter key
+  // ── Listen for Enter key ────────────────────────────────────────
+
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Enter") {
@@ -131,6 +78,41 @@ export default function PresenterPage({
 
   const currentQuestion = questions.length > 0 ? questions[0] : null;
   const queueCount = questions.length;
+
+  // ── Connection status indicator ─────────────────────────────────
+
+  const connectionIndicator = (() => {
+    switch (connectionStatus) {
+      case "connected":
+        return (
+          <div className="flex items-center gap-1.5 text-xs font-medium text-green-600 dark:text-green-400">
+            <Wifi className="w-3.5 h-3.5" />
+            <span>Connected</span>
+          </div>
+        );
+      case "connecting":
+        return (
+          <div className="flex items-center gap-1.5 text-xs font-medium text-yellow-600 dark:text-yellow-400">
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            <span>Connecting...</span>
+          </div>
+        );
+      case "disconnected":
+        return (
+          <div className="flex items-center gap-1.5 text-xs font-medium text-yellow-600 dark:text-yellow-400">
+            <WifiOff className="w-3.5 h-3.5" />
+            <span>Reconnecting...</span>
+          </div>
+        );
+      case "error":
+        return (
+          <div className="flex items-center gap-1.5 text-xs font-medium text-destructive">
+            <WifiOff className="w-3.5 h-3.5" />
+            <span>Connection error</span>
+          </div>
+        );
+    }
+  })();
 
   return (
     <main className="min-h-screen bg-background flex flex-col relative overflow-hidden">
@@ -148,6 +130,10 @@ export default function PresenterPage({
           >
             LIVE
           </Badge>
+          {/* Connection status */}
+          <div className="ml-2 pl-2 border-l border-border/40">
+            {connectionIndicator}
+          </div>
         </div>
 
         <div className="flex items-center gap-6">

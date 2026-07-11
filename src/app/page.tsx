@@ -11,28 +11,53 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { toast } from "sonner";
-import { Link2, Copy, MonitorPlay, Plus } from "lucide-react";
+import { Link2, Copy, MonitorPlay, Plus, Loader2 } from "lucide-react";
 import { InteractiveDotBackground } from "@/components/ui/interactive-dot-background";
 
-function generateSessionId(): string {
-  return crypto.randomUUID();
+interface Session {
+  session_code: string;
+  title: string;
+  status: string;
+  created_at: string;
+  question_count: number;
 }
 
 export default function HomePage() {
-  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [session, setSession] = useState<Session | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
 
   const appUrl =
     process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000";
 
-  const askUrl = sessionId ? `${appUrl}/ask/${sessionId}` : null;
-  const presenterUrl = sessionId
-    ? `${appUrl}/presenter/${sessionId}`
+  const askUrl = session ? `${appUrl}/ask/${session.session_code}` : null;
+  const presenterUrl = session
+    ? `${appUrl}/presenter/${session.session_code}`
     : null;
 
-  const handleCreateSession = useCallback(() => {
-    const id = generateSessionId();
-    setSessionId(id);
-    toast.success("Session created! Share the QR code with your audience.");
+  const handleCreateSession = useCallback(async () => {
+    setIsCreating(true);
+
+    try {
+      const res = await fetch("/api/sessions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      });
+
+      const data = await res.json();
+
+      if (!res.ok) {
+        toast.error(data.error || "Failed to create session.");
+        return;
+      }
+
+      setSession(data.session);
+      toast.success("Session created! Share the QR code with your audience.");
+    } catch {
+      toast.error("Network error. Please check your connection.");
+    } finally {
+      setIsCreating(false);
+    }
   }, []);
 
   const handleCopyLink = useCallback(
@@ -70,23 +95,31 @@ export default function HomePage() {
         <Card className="border-border/60 shadow-sm bg-card/60 backdrop-blur-md">
           <CardHeader className="text-center pb-8 pt-8">
             <CardTitle className="text-2xl sm:text-3xl font-bold tracking-tight">
-              {sessionId ? "Your Session is Active" : "Start a New Session"}
+              {session ? "Your Session is Active" : "Start a New Session"}
             </CardTitle>
             <CardDescription className="text-base">
-              {sessionId
+              {session
                 ? "Share the link or QR code with your audience"
                 : "Generate a unique session link for your next presentation"}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-8">
-            {!sessionId ? (
+            {!session ? (
               <Button
                 id="create-session-btn"
                 onClick={handleCreateSession}
                 className="w-full h-14 text-lg font-semibold cursor-pointer"
                 size="lg"
+                disabled={isCreating}
               >
-                Create Q&A Session
+                {isCreating ? (
+                  <span className="flex items-center gap-2">
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    Creating...
+                  </span>
+                ) : (
+                  "Create Q&A Session"
+                )}
               </Button>
             ) : (
               <div className="space-y-8 animate-fade-in">
@@ -171,8 +204,13 @@ export default function HomePage() {
                     variant="ghost"
                     onClick={handleCreateSession}
                     className="w-full text-sm text-muted-foreground cursor-pointer"
+                    disabled={isCreating}
                   >
-                    <Plus className="w-4 h-4 mr-2" />
+                    {isCreating ? (
+                      <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+                    ) : (
+                      <Plus className="w-4 h-4 mr-2" />
+                    )}
                     Create another session
                   </Button>
                 </div>

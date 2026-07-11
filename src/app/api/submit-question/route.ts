@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import Groq from "groq-sdk";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
+import {
+  ipRateLimiter,
+  sessionRateLimiter,
+  getClientIp,
+} from "@/lib/rate-limiter";
 
 function getGroq() {
   return new Groq({ apiKey: process.env.GROQ_API_KEY });
@@ -36,10 +41,36 @@ You must respond ONLY with a valid, raw JSON object. Do not include markdown for
 
 export async function POST(request: NextRequest) {
   try {
+    // ── Rate Limiting ───────────────────────────────────────────────
+
+    const clientIp = getClientIp(request);
+
+    // Check per-IP rate limit
+    const ipCheck = ipRateLimiter.check(`ip:${clientIp}`);
+    if (!ipCheck.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "Too many questions. Please wait before submitting again.",
+          retryAfterMs: ipCheck.retryAfterMs,
+        },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(
+              Math.ceil((ipCheck.retryAfterMs || 1000) / 1000)
+            ),
+            "X-RateLimit-Remaining": String(ipCheck.remaining),
+          },
+        }
+      );
+    }
+
     const body = await request.json();
     const { session_id, text } = body;
 
-    // Validate input
+    // ── Input Validation ────────────────────────────────────────────
+
     if (!session_id || typeof session_id !== "string") {
       return NextResponse.json(
         { success: false, error: "Missing or invalid session_id" },
@@ -61,7 +92,53 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Call Groq for moderation
+    // Check per-session rate limit
+    const sessionCheck = sessionRateLimiter.check(`session:${session_id}`);
+    if (!sessionCheck.allowed) {
+      return NextResponse.json(
+        {
+          success: false,
+          error:
+            "This session is receiving too many questions. Please try again shortly.",
+          retryAfterMs: sessionCheck.retryAfterMs,
+        },
+        {
+          status: 429,
+          headers: {
+            "Retry-After": String(
+              Math.ceil((sessionCheck.retryAfterMs || 1000) / 1000)
+            ),
+            "X-RateLimit-Remaining": String(sessionCheck.remaining),
+          },
+        }
+      );
+    }
+
+    // ── Session Validation ──────────────────────────────────────────
+
+    const supabase = getSupabaseAdmin();
+    const { data: sessionData, error: sessionError } = await supabase
+      .from("sessions")
+      .select("status")
+      .eq("session_code", session_id.trim())
+      .single();
+
+    if (sessionError || !sessionData) {
+      return NextResponse.json(
+        { success: false, error: "Session not found" },
+        { status: 404 }
+      );
+    }
+
+    if (sessionData.status !== "active") {
+      return NextResponse.json(
+        { success: false, error: "This session has ended" },
+        { status: 410 }
+      );
+    }
+
+    // ── AI Moderation ───────────────────────────────────────────────
+
     const completion = await getGroq().chat.completions.create({
       model: "llama-3.1-8b-instant",
       messages: [
@@ -105,9 +182,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // If approved, insert into database
+    // ── Insert Question ─────────────────────────────────────────────
+
     if (moderation.status === "approved") {
-      const { error: dbError } = await getSupabaseAdmin().from("questions").insert({
+      const { error: dbError } = await supabase.from("questions").insert({
         session_id: session_id.trim(),
         text: text.trim(),
         status: "approved",
@@ -120,6 +198,8 @@ export async function POST(request: NextRequest) {
           { status: 500 }
         );
       }
+
+      // Note: question_count is auto-incremented by the database trigger
     }
 
     return NextResponse.json({
