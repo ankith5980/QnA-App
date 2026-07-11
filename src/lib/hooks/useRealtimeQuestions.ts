@@ -127,8 +127,14 @@ export function useRealtimeQuestions({
           (payload) => {
             const updated = payload.new as Question;
             if (updated.status === "answered") {
-              setQuestions((prev) => prev.filter((q) => q.id !== updated.id));
-              setTotalAnswered((prev) => prev + 1);
+              setQuestions((prev) => {
+                const exists = prev.some((q) => q.id === updated.id);
+                if (exists) {
+                  setTimeout(() => setTotalAnswered((t) => t + 1), 0);
+                  return prev.filter((q) => q.id !== updated.id);
+                }
+                return prev;
+              });
             }
           }
         )

@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useEffect, useCallback, use } from "react";
+import { useState, useEffect, useCallback, use, useRef } from "react";
 import { supabase } from "@/lib/supabase/client";
-import { useRealtimeQuestions } from "@/lib/hooks/useRealtimeQuestions";
+import { useRealtimeQuestions, type Question } from "@/lib/hooks/useRealtimeQuestions";
 import { Badge } from "@/components/ui/badge";
 import {
   Loader2,
@@ -33,13 +33,23 @@ export default function PresenterPage({
 
   // ── Mark question as answered ───────────────────────────────────
 
+  const [transitioningQuestion, setTransitioningQuestion] = useState<Question | null>(null);
+
+  const isProcessingRef = useRef(false);
+
   const markAsAnswered = useCallback(async () => {
     if (questions.length === 0) return;
-    if (isTransitioning) return;
+    if (isTransitioning || isProcessingRef.current) return;
 
     const currentQuestion = questions[0];
 
+    isProcessingRef.current = true;
     setIsTransitioning(true);
+    setTransitioningQuestion(currentQuestion);
+
+    // Optimistically update local state immediately to prevent Realtime double-counts
+    setTotalAnswered((prev) => prev + 1);
+    setQuestions((prev) => prev.filter((q) => q.id !== currentQuestion.id));
 
     // Update in database
     const { error } = await supabase
@@ -50,15 +60,16 @@ export default function PresenterPage({
     if (error) {
       console.error("Error updating question:", error);
       setIsTransitioning(false);
+      setTransitioningQuestion(null);
+      isProcessingRef.current = false;
       return;
     }
 
-    setTotalAnswered((prev) => prev + 1);
-
     // Wait for slide-out animation, then transition
     setTimeout(() => {
-      setQuestions((prev) => prev.filter((q) => q.id !== currentQuestion.id));
       setIsTransitioning(false);
+      setTransitioningQuestion(null);
+      isProcessingRef.current = false;
     }, 300); // reduced from 450 to 300 for snappier feel
   }, [questions, isTransitioning, setQuestions, setTotalAnswered]);
 
@@ -66,7 +77,7 @@ export default function PresenterPage({
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Enter") {
+      if (e.key === "Enter" && !e.repeat) {
         e.preventDefault();
         markAsAnswered();
       }
@@ -76,7 +87,11 @@ export default function PresenterPage({
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [markAsAnswered]);
 
-  const currentQuestion = questions.length > 0 ? questions[0] : null;
+  const currentQuestion = isTransitioning
+    ? transitioningQuestion
+    : questions.length > 0
+    ? questions[0]
+    : null;
   const queueCount = questions.length;
 
   // ── Connection status indicator ─────────────────────────────────
