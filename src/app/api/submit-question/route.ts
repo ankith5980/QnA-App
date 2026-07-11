@@ -1,43 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import Groq from "groq-sdk";
 import { getSupabaseAdmin } from "@/lib/supabase/server";
 import {
   ipRateLimiter,
   sessionRateLimiter,
   getClientIp,
 } from "@/lib/rate-limiter";
-
-function getGroq() {
-  return new Groq({ apiKey: process.env.GROQ_API_KEY });
-}
-
-const MODERATION_SYSTEM_PROMPT = `System Profile:
-You are an automated, highly accurate Content Safety Moderator for a live, professional Q&A presentation. Your job is to analyze questions submitted anonymously by the audience and filter out inappropriate content before it reaches the main screen.
-
-Moderation Rules:
-You must FLAG a question as "rejected" if it contains ANY of the following:
-
-Explicit/NSFW: Sexual content, profanity, or graphic violence.
-
-Personal Attacks: Insults, harassment, or questions targeting the presenter's or another individual's personal life, appearance, or private matters.
-
-Humiliation/Trolling: Mockery, hate speech, highly absurd/nonsense text (e.g., "asdfghjkl"), or inside jokes clearly intended to disrupt the session.
-
-You must ALLOW a question as "approved" if it is:
-
-On-topic, professional, or genuinely curious.
-
-Constructively critical or challenging (tough professional questions are allowed, as long as they are not personal attacks).
-
-Casual but polite (e.g., "What is your favorite book?").
-
-Output Format:
-You must respond ONLY with a valid, raw JSON object. Do not include markdown formatting, code blocks, or any conversational text. Use the following schema:
-
-{
-"status": "approved" | "rejected",
-"reason": "A 1-sentence explanation of why it was approved or rejected"
-}`;
+import { moderateWithFallback } from "@/lib/moderation";
 
 export async function POST(request: NextRequest) {
   try {
@@ -139,46 +107,16 @@ export async function POST(request: NextRequest) {
 
     // ── AI Moderation ───────────────────────────────────────────────
 
-    const completion = await getGroq().chat.completions.create({
-      model: "llama-3.1-8b-instant",
-      messages: [
-        { role: "system", content: MODERATION_SYSTEM_PROMPT },
-        { role: "user", content: text.trim() },
-      ],
-      temperature: 0,
-      max_tokens: 150,
-    });
+    // ── AI Moderation (Sequential Fallback) ─────────────────────────
 
-    const aiResponse = completion.choices[0]?.message?.content;
-
-    if (!aiResponse) {
-      return NextResponse.json(
-        { success: false, error: "AI moderation failed — no response" },
-        { status: 500 }
-      );
-    }
-
-    // Parse AI response
-    let moderation: { status: "approved" | "rejected"; reason: string };
+    let moderation;
     try {
-      moderation = JSON.parse(aiResponse);
-    } catch {
-      // If AI returns malformed JSON, reject as a safety measure
-      console.error("Failed to parse AI response:", aiResponse);
+      moderation = await moderateWithFallback(text.trim());
+    } catch (modError) {
+      console.error("AI moderation failed completely:", modError);
       return NextResponse.json(
-        {
-          success: false,
-          error: "AI moderation returned an unparsable response",
-        },
-        { status: 500 }
-      );
-    }
-
-    // Validate AI response structure
-    if (!["approved", "rejected"].includes(moderation.status)) {
-      return NextResponse.json(
-        { success: false, error: "Invalid moderation status from AI" },
-        { status: 500 }
+        { success: false, error: "AI moderation system is currently unavailable" },
+        { status: 503 }
       );
     }
 
