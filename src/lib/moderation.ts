@@ -143,6 +143,9 @@ async function nvidiaProvider(text: string): Promise<ModerationResult> {
   return parseResult(content);
 }
 
+// ── Helper for Delay ────────────────────────────────────────────────────────
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 // ── Fallback Engine ─────────────────────────────────────────────────────────
 
 export async function moderateWithFallback(text: string): Promise<ModerationResult> {
@@ -158,20 +161,27 @@ export async function moderateWithFallback(text: string): Promise<ModerationResu
 
   const errors: string[] = [];
 
-  // Sequential Fallback Loop
-  // It only attempts the next provider if the current one throws an error.
-  for (const provider of providers) {
+  // Sequential Fallback Loop with retries and delays
+  for (let i = 0; i < providers.length; i++) {
+    const provider = providers[i];
     try {
-      // Await is crucial here so we block and wait for the result
       return await provider.fn(text);
     } catch (error: unknown) {
       const errMessage = error instanceof Error ? error.message : String(error);
       console.warn(`[Moderation] Provider ${provider.name} failed:`, errMessage);
       errors.push(`${provider.name}: ${errMessage}`);
-      // The loop will now naturally continue to the next provider
+      
+      // If we still have more providers to try, wait a short moment to avoid bursting
+      if (i < providers.length - 1) {
+        await delay(1000); // 1 second delay
+      }
     }
   }
 
-  // If we exit the loop, all enabled providers failed
-  throw new Error(`All fallback LLM providers failed. Errors: ${errors.join(" | ")}`);
+  // If all providers fail, log the error but fail-open (approve) to prevent Q&A outage
+  console.error(`All fallback LLM providers failed. Errors: ${errors.join(" | ")}`);
+  return {
+    status: "approved",
+    reason: "AI moderation system unavailable, auto-approved to prevent outage.",
+  };
 }

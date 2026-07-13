@@ -64,7 +64,6 @@ export function useRealtimeQuestions({
       const { data, error } = await supabase
         .from("questions")
         .select("*")
-        .eq("session_id", sessionId)
         .eq("status", filterStatus)
         .order("created_at", { ascending: true });
 
@@ -77,7 +76,6 @@ export function useRealtimeQuestions({
       const { count, error: countError } = await supabase
         .from("questions")
         .select("*", { count: "exact", head: true })
-        .eq("session_id", sessionId)
         .eq("status", "answered");
 
       if (!countError && count !== null && mountedRef.current) {
@@ -97,14 +95,13 @@ export function useRealtimeQuestions({
       }
 
       const channel = supabase
-        .channel(`session-questions-${sessionId}`)
+        .channel(`global-questions`)
         .on(
           "postgres_changes",
           {
             event: "INSERT",
             schema: "public",
             table: "questions",
-            filter: `session_id=eq.${sessionId}`,
           },
           (payload) => {
             const newQuestion = payload.new as Question;
@@ -122,7 +119,6 @@ export function useRealtimeQuestions({
             event: "UPDATE",
             schema: "public",
             table: "questions",
-            filter: `session_id=eq.${sessionId}`,
           },
           (payload) => {
             const updated = payload.new as Question;
